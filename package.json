@@ -1,6 +1,7 @@
 {
   "private": true,
   "scripts": {
+    "test": "node --test",
     "dev": "next dev --turbo",
     "build": "next build",
     "start": "next start",
