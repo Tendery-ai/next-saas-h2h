@@ -61,7 +61,7 @@ export async function checkoutWithStripe(
         }
       ],
       cancel_url: getURL(),
-      success_url: getURL(redirectPath)
+      success_url: `${getURL('/account')}?session_id={CHECKOUT_SESSION_ID}`
     };
 
     console.log(

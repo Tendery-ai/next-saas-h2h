@@ -88,9 +88,7 @@ export async function POST(req: Request) {
       );
     }
   } else {
-    return new Response(`Unsupported event type: ${event.type}`, {
-      status: 400
-    });
+    return new Response(JSON.stringify({ received: true, ignored: true }));
   }
   return new Response(JSON.stringify({ received: true }));
 }

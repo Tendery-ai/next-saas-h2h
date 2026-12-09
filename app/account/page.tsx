@@ -2,6 +2,7 @@ import CustomerPortalForm from '@/components/ui/AccountForms/CustomerPortalForm'
 import EmailForm from '@/components/ui/AccountForms/EmailForm';
 import NameForm from '@/components/ui/AccountForms/NameForm';
 import { redirect } from 'next/navigation';
+import { syncSubscriptionFromCheckoutSession } from '@/utils/supabase/admin';
 import { createClient } from '@/utils/supabase/server';
 import {
   getUserDetails,
@@ -9,17 +10,33 @@ import {
   getUser
 } from '@/utils/supabase/queries';
 
-export default async function Account() {
+export default async function Account({
+  searchParams
+}: {
+  searchParams: { session_id?: string };
+}) {
   const supabase = createClient();
-  const [user, userDetails, subscription] = await Promise.all([
-    getUser(supabase),
-    getUserDetails(supabase),
-    getSubscription(supabase)
-  ]);
+  const user = await getUser(supabase);
 
   if (!user) {
     return redirect('/signin');
   }
+
+  if (searchParams.session_id) {
+    try {
+      await syncSubscriptionFromCheckoutSession(
+        searchParams.session_id,
+        user.id
+      );
+    } catch (error) {
+      console.error('Checkout session sync failed:', error);
+    }
+  }
+
+  const [userDetails, subscription] = await Promise.all([
+    getUserDetails(supabase),
+    getSubscription(supabase)
+  ]);
 
   return (
     <section className="mb-32 bg-black">

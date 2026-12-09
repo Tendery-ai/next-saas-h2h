@@ -88,7 +88,8 @@ const deletePriceRecord = async (price: Stripe.Price) => {
     .from('prices')
     .delete()
     .eq('id', price.id);
-  if (deletionError) throw new Error(`Price deletion failed: ${deletionError.message}`);
+  if (deletionError)
+    throw new Error(`Price deletion failed: ${deletionError.message}`);
   console.log(`Price deleted: ${price.id}`);
 };
 
@@ -98,7 +99,9 @@ const upsertCustomerToSupabase = async (uuid: string, customerId: string) => {
     .upsert([{ id: uuid, stripe_customer_id: customerId }]);
 
   if (upsertError)
-    throw new Error(`Supabase customer record creation failed: ${upsertError.message}`);
+    throw new Error(
+      `Supabase customer record creation failed: ${upsertError.message}`
+    );
 
   return customerId;
 };
@@ -205,7 +208,8 @@ const copyBillingDetailsToCustomer = async (
       payment_method: { ...payment_method[payment_method.type] }
     })
     .eq('id', uuid);
-  if (updateError) throw new Error(`Customer update failed: ${updateError.message}`);
+  if (updateError)
+    throw new Error(`Customer update failed: ${updateError.message}`);
 };
 
 const manageSubscriptionStatusChange = async (
@@ -267,7 +271,9 @@ const manageSubscriptionStatusChange = async (
     .from('subscriptions')
     .upsert([subscriptionData]);
   if (upsertError)
-    throw new Error(`Subscription insert/update failed: ${upsertError.message}`);
+    throw new Error(
+      `Subscription insert/update failed: ${upsertError.message}`
+    );
   console.log(
     `Inserted/updated subscription [${subscription.id}] for user [${uuid}]`
   );
@@ -282,7 +288,44 @@ const manageSubscriptionStatusChange = async (
     );
 };
 
+// Syncs a subscription checkout from Stripe's own API (never from the URL
+// alone). Only acts if the session belongs to `userId`'s Stripe customer.
+const syncSubscriptionFromCheckoutSession = async (
+  sessionId: string,
+  userId: string
+) => {
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  if (
+    session.mode !== 'subscription' ||
+    session.status !== 'complete' ||
+    !session.subscription ||
+    !session.customer
+  )
+    return false;
+
+  const customerId =
+    typeof session.customer === 'string'
+      ? session.customer
+      : session.customer.id;
+  const subscriptionId =
+    typeof session.subscription === 'string'
+      ? session.subscription
+      : session.subscription.id;
+
+  const { data: customerData } = await supabaseAdmin
+    .from('customers')
+    .select('id')
+    .eq('stripe_customer_id', customerId)
+    .eq('id', userId)
+    .maybeSingle();
+  if (!customerData) return false;
+
+  await manageSubscriptionStatusChange(subscriptionId, customerId, true);
+  return true;
+};
+
 export {
+  syncSubscriptionFromCheckoutSession,
   upsertProductRecord,
   upsertPriceRecord,
   deleteProductRecord,
