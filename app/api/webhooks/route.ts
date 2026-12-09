@@ -83,14 +83,10 @@ export async function POST(req: Request) {
       return new Response(
         'Webhook handler failed. View your Next.js function logs.',
         {
-          status: 400
+          status: 500
         }
       );
     }
-  } else {
-    return new Response(`Unsupported event type: ${event.type}`, {
-      status: 400
-    });
   }
   return new Response(JSON.stringify({ received: true }));
 }
