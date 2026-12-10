@@ -2,6 +2,10 @@ import { toDateTime } from '@/utils/helpers';
 import { stripe } from '@/utils/stripe/config';
 import { createClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
+import {
+  buildBillingUpdate,
+  getSubscriptionQuantity
+} from '@/utils/supabase/billing';
 import type { Database, Tables, TablesInsert } from 'types_db';
 
 type Product = Tables<'products'>;
@@ -194,14 +198,16 @@ const copyBillingDetailsToCustomer = async (
 ) => {
   //Todo: check this assertion
   const customer = payment_method.customer as string;
-  const { name, phone, address } = payment_method.billing_details;
-  if (!name || !phone || !address) return;
-  //@ts-ignore
-  await stripe.customers.update(customer, { name, phone, address });
+  const { name, address } = payment_method.billing_details;
+  // Copy name, phone and address independently; only skip the missing ones.
+  const customerUpdate = buildBillingUpdate(payment_method.billing_details);
+  if (Object.keys(customerUpdate).length > 0)
+    await stripe.customers.update(customer, customerUpdate);
   const { error: updateError } = await supabaseAdmin
     .from('users')
     .update({
-      billing_address: { ...address },
+      ...(name ? { full_name: name } : {}),
+      ...(address ? { billing_address: { ...address } } : {}),
       payment_method: { ...payment_method[payment_method.type] }
     })
     .eq('id', uuid);
@@ -235,9 +241,7 @@ const manageSubscriptionStatusChange = async (
     metadata: subscription.metadata,
     status: subscription.status,
     price_id: subscription.items.data[0].price.id,
-    //TODO check quantity on subscription
-    // @ts-ignore
-    quantity: subscription.quantity,
+    quantity: getSubscriptionQuantity(subscription),
     cancel_at_period_end: subscription.cancel_at_period_end,
     cancel_at: subscription.cancel_at
       ? toDateTime(subscription.cancel_at).toISOString()
