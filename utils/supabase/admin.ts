@@ -2,7 +2,13 @@ import { toDateTime } from '@/utils/helpers';
 import { stripe } from '@/utils/stripe/config';
 import { createClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
-import type { Database, Tables, TablesInsert } from 'types_db';
+import type {
+  Database,
+  Json,
+  Tables,
+  TablesInsert,
+  TablesUpdate
+} from 'types_db';
 
 type Product = Tables<'products'>;
 type Price = Tables<'prices'>;
@@ -195,15 +201,33 @@ const copyBillingDetailsToCustomer = async (
   //Todo: check this assertion
   const customer = payment_method.customer as string;
   const { name, phone, address } = payment_method.billing_details;
-  if (!name || !phone || !address) return;
-  //@ts-ignore
-  await stripe.customers.update(customer, { name, phone, address });
+
+  // Phone is optional at checkout, so copy whichever details were provided
+  // instead of skipping everything when one of them is missing.
+  const customerUpdate: Stripe.CustomerUpdateParams = {};
+  if (name) customerUpdate.name = name;
+  if (phone) customerUpdate.phone = phone;
+  if (address) {
+    customerUpdate.address = {
+      line1: address.line1 ?? undefined,
+      line2: address.line2 ?? undefined,
+      city: address.city ?? undefined,
+      state: address.state ?? undefined,
+      postal_code: address.postal_code ?? undefined,
+      country: address.country ?? undefined
+    };
+  }
+  if (Object.keys(customerUpdate).length > 0) {
+    await stripe.customers.update(customer, customerUpdate);
+  }
+
+  const userUpdate: TablesUpdate<'users'> = {
+    payment_method: { ...payment_method[payment_method.type] } as Json
+  };
+  if (address) userUpdate.billing_address = { ...address };
   const { error: updateError } = await supabaseAdmin
     .from('users')
-    .update({
-      billing_address: { ...address },
-      payment_method: { ...payment_method[payment_method.type] }
-    })
+    .update(userUpdate)
     .eq('id', uuid);
   if (updateError) throw new Error(`Customer update failed: ${updateError.message}`);
 };
@@ -235,9 +259,12 @@ const manageSubscriptionStatusChange = async (
     metadata: subscription.metadata,
     status: subscription.status,
     price_id: subscription.items.data[0].price.id,
-    //TODO check quantity on subscription
-    // @ts-ignore
-    quantity: subscription.quantity,
+    // Seat count lives on the subscription item; the top-level field is null
+    // for item-based subscriptions.
+    quantity:
+      subscription.items.data[0].quantity ??
+      (subscription as { quantity?: number | null }).quantity ??
+      null,
     cancel_at_period_end: subscription.cancel_at_period_end,
     cancel_at: subscription.cancel_at
       ? toDateTime(subscription.cancel_at).toISOString()
